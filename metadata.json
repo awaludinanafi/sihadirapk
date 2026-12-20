@@ -1,0 +1,6 @@
+{
+  "name": "SIHADIR",
+  "description": "Sistem Informasi Kehadiran Sekolah dan Madrasah — Platform absensi digital multi-sekolah bernuansa Islami modern.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

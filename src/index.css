@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-emerald-primary: #0D5C46;
+  --color-emerald-deep: #094132;
+  --color-emerald-soft: #157A5E;
+  --color-emerald-mist: #E7F0EC;
+
+  --color-ivory: #FAF8F3;
+  --color-ivory-surface: #FFFFFF;
+  --color-ivory-muted: #F2EFE7;
+  --color-ivory-border: #E4DFD3;
+
+  --color-gold: #C4A15A;
+  --color-gold-deep: #8C6D2E;
+  --color-gold-soft: #F3ECDA;
+
+  --color-ink: #17231E;
+  --color-ink-muted: #52615A;
+  --color-ink-subtle: #78867F;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    scroll-behavior: smooth;
+    background-color: var(--color-ivory);
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle Islamic geometric line pattern for architectural backgrounds */
+.islamic-lattice-subtle {
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(13, 92, 70, 0.08) 1px, transparent 0),
+    linear-gradient(45deg, rgba(196, 161, 90, 0.05) 25%, transparent 25%, transparent 75%, rgba(196, 161, 90, 0.05) 75%),
+    linear-gradient(-45deg, rgba(196, 161, 90, 0.05) 25%, transparent 25%, transparent 75%, rgba(196, 161, 90, 0.05) 75%);
+  background-size: 32px 32px, 64px 64px, 64px 64px;
+}
+
+.islamic-lattice-dark {
+  background-image:
+    linear-gradient(45deg, rgba(196, 161, 90, 0.07) 25%, transparent 25%, transparent 75%, rgba(196, 161, 90, 0.07) 75%),
+    linear-gradient(-45deg, rgba(196, 161, 90, 0.07) 25%, transparent 25%, transparent 75%, rgba(196, 161, 90, 0.07) 75%);
+  background-size: 48px 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
