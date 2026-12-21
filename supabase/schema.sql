@@ -125,6 +125,9 @@ create index idx_classrooms_school on public.classrooms(school_id);
 create index idx_students_school_class on public.students(school_id, classroom_id);
 create index idx_schedules_school_teacher on public.schedules(school_id, teacher_id, day_of_week);
 create index idx_attendance_school_date on public.attendance_records(school_id, attendance_date desc);
+create unique index if not exists idx_attendance_unique_no_schedule
+  on public.attendance_records(school_id, student_id, attendance_date)
+  where schedule_id is null;
 
 -- Aktifkan Row Level Security (RLS) pada seluruh tabel
 alter table public.schools enable row level security;
@@ -146,13 +149,15 @@ returns public.user_role language sql stable security definer set search_path = 
   select role from public.profiles where id = auth.uid()
 $$;
 
--- Proteksi eskalasi hak akses: pengguna TIDAK dapat mengubah role atau school_id sendiri
+-- Proteksi eskalasi hak akses: pengguna TIDAK dapat mengubah role, school_id, atau email sendiri
 create or replace function public.prevent_role_self_elevation()
 returns trigger language plpgsql set search_path = public as $$
 begin
   if current_user not in ('postgres', 'supabase_admin') and coalesce(public.current_user_role()::text, '') <> 'super_admin' then
-    if new.role is distinct from old.role or new.school_id is distinct from old.school_id then
-      raise exception 'Perubahan peran atau sekolah hanya dapat dilakukan oleh Super Admin.';
+    if new.role is distinct from old.role
+       or new.school_id is distinct from old.school_id
+       or new.email is distinct from old.email then
+      raise exception 'Perubahan peran, sekolah, atau email akun hanya dapat dilakukan oleh pengelola berwenang.';
     end if;
   end if;
   return new;
@@ -193,6 +198,27 @@ create policy "Admin sekolah ubah identitas sekolah sendiri"
     public.current_user_role() = 'super_admin'
     or (public.current_user_role() = 'school_admin' and id = public.current_user_school_id())
   );
+
+-- Proteksi kolom sensitif pada schools agar admin sekolah tidak dapat mengubah status verifikasi atau email admin
+create or replace function public.prevent_school_restricted_field_changes()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('postgres', 'supabase_admin')
+     and coalesce(public.current_user_role()::text, '') <> 'super_admin' then
+    if new.account_status is distinct from old.account_status
+       or new.admin_email is distinct from old.admin_email
+       or new.id is distinct from old.id then
+      raise exception 'Perubahan status akun sekolah atau email administrator hanya dapat dilakukan oleh Super Admin.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_prevent_school_restricted_field_changes on public.schools;
+create trigger trg_prevent_school_restricted_field_changes
+  before update on public.schools
+  for each row execute function public.prevent_school_restricted_field_changes();
 
 -- Kebijakan RLS: teachers
 create policy "Akses data guru sesuai sekolah"
@@ -314,13 +340,23 @@ create policy "Catat absensi oleh admin sekolah atau guru sekolah terkait"
   with check (
     school_id = public.current_user_school_id()
     and public.current_user_role() in ('school_admin', 'teacher')
+    and exists (
+      select 1 from public.students st
+      where st.id = attendance_records.student_id
+        and st.school_id = attendance_records.school_id
+        and (st.classroom_id is null or st.classroom_id = attendance_records.classroom_id)
+    )
     and (
       public.current_user_role() = 'school_admin'
-      or exists (
-        select 1 from public.schedules s
-        join public.teachers t on t.id = s.teacher_id
-        where s.classroom_id = attendance_records.classroom_id
-          and t.profile_id = auth.uid()
+      or (
+        exists (
+          select 1 from public.schedules s
+          join public.teachers t on t.id = s.teacher_id
+          where s.school_id = attendance_records.school_id
+            and s.classroom_id = attendance_records.classroom_id
+            and t.profile_id = auth.uid()
+            and (attendance_records.schedule_id is null or s.id = attendance_records.schedule_id)
+        )
       )
     )
   );
@@ -329,6 +365,19 @@ create policy "Perbarui absensi oleh admin sekolah atau pencatat"
   on public.attendance_records for update
   using (
     school_id = public.current_user_school_id()
+    and (
+      public.current_user_role() = 'school_admin'
+      or (public.current_user_role() = 'teacher' and recorded_by = auth.uid())
+    )
+  )
+  with check (
+    school_id = public.current_user_school_id()
+    and exists (
+      select 1 from public.students st
+      where st.id = attendance_records.student_id
+        and st.school_id = attendance_records.school_id
+        and (st.classroom_id is null or st.classroom_id = attendance_records.classroom_id)
+    )
     and (
       public.current_user_role() = 'school_admin'
       or (public.current_user_role() = 'teacher' and recorded_by = auth.uid())

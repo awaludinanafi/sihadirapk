@@ -1,16 +1,26 @@
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type {
+  AcademicYearRecord,
+  AccountInviteMeta,
+  ActivatedAccountResult,
+  AnnouncementAudience,
+  AnnouncementRecord,
+  AnnouncementStatus,
   AttendanceRecord,
   AttendanceStatus,
   Classroom,
+  CreatedAccountInvite,
   DashboardCounts,
   RecentActivityItem,
   School,
   SchoolLevel,
+  SemesterRecord,
   ServiceResult,
   Student,
   SubjectSchedule,
   Teacher,
+  TeacherAttendanceRecord,
+  TeacherAttendanceStatus,
   UserRole,
 } from '../types/database';
 
@@ -46,6 +56,30 @@ export const SUPABASE_SCHEMA_MISSING_MESSAGE =
 
 export function formatSupabaseError(message: string): string {
   const lower = message.toLowerCase();
+  if (message.includes('teacher_attendance_records') && message.includes('PGRST205')) {
+    return 'Tabel absensi guru (teacher_attendance_records) belum dibuat. Jalankan isi file supabase/attendance_migration.sql di Supabase SQL Editor (mode Database), lalu ulangi.';
+  }
+  if (
+    (message.includes('create_member_invite') ||
+      message.includes('list_school_invites') ||
+      message.includes('revoke_member_invite') ||
+      message.includes('activate_member_account')) &&
+    (message.includes('PGRST202') || message.includes('Could not find the function'))
+  ) {
+    return 'Fitur kode aktivasi akun Guru & Siswa belum diaktifkan pada database. Jalankan isi file supabase/account_invites_migration.sql di Supabase SQL Editor (mode Database), lalu ulangi.';
+  }
+  if (
+    (message.includes('academic_years') ||
+      message.includes('semesters') ||
+      message.includes('announcements') ||
+      message.includes('announcement_reads') ||
+      message.includes('set_active_academic_year') ||
+      message.includes('set_active_semester') ||
+      message.includes('set_account_active_status')) &&
+    (message.includes('PGRST205') || message.includes('PGRST202') || message.includes('Could not find'))
+  ) {
+    return 'Tabel pengaturan sistem, tahun ajaran, semester, atau pengumuman belum diaktifkan di database (menunggu pembaruan SQL akhir: supabase/system_settings_migration.sql).';
+  }
   if (
     message.includes('PGRST205') ||
     message.includes('PGRST202') ||
@@ -54,8 +88,11 @@ export function formatSupabaseError(message: string): string {
   ) {
     return SUPABASE_SCHEMA_MISSING_MESSAGE;
   }
-  if (message.includes('PGRST204') || lower.includes('column') && lower.includes('schema cache')) {
-    return 'Kolom tambahan manajemen data sekolah belum tersedia pada database. Jalankan isi file supabase/school_management_migration.sql di Supabase SQL Editor (mode Database), lalu ulangi.';
+  if (message.includes('PGRST204') || (lower.includes('column') && lower.includes('schema cache'))) {
+    return 'Kolom tambahan database belum tersedia. Jalankan migrasi SQL terkait di Panduan Supabase (mode Database), lalu ulangi.';
+  }
+  if (lower.includes('jadwal bentrok') || lower.includes('jam selesai harus lebih besar')) {
+    return message;
   }
   if (lower.includes('invalid login credentials')) {
     return 'Email atau password salah, atau akun belum terdaftar.';
@@ -473,6 +510,7 @@ export async function updateStudent(
       | 'classroom_id'
       | 'nis_nisn'
       | 'nisn'
+      | 'email'
       | 'full_name'
       | 'gender'
       | 'birth_date'
@@ -509,7 +547,7 @@ export async function fetchSchedules(schoolId: string): Promise<ServiceResult<Su
     .eq('school_id', schoolId)
     .order('day_of_week', { ascending: true })
     .order('start_time', { ascending: true });
-  if (error) return { connected: true, data: null, error: error.message };
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
   return { connected: true, data: data as SubjectSchedule[], error: null };
 }
 
@@ -518,8 +556,35 @@ export async function createSchedule(
 ): Promise<ServiceResult<SubjectSchedule>> {
   if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
   const { data, error } = await supabase.from('schedules').insert(input).select().single();
-  if (error) return { connected: true, data: null, error: error.message };
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
   return { connected: true, data: data as SubjectSchedule, error: null };
+}
+
+export async function updateSchedule(
+  scheduleId: string,
+  input: Partial<
+    Pick<
+      SubjectSchedule,
+      'classroom_id' | 'teacher_id' | 'day_of_week' | 'start_time' | 'end_time' | 'subject_or_activity' | 'room_label'
+    >
+  >
+): Promise<ServiceResult<SubjectSchedule>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('schedules')
+    .update(input)
+    .eq('id', scheduleId)
+    .select()
+    .single();
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as SubjectSchedule, error: null };
+}
+
+export async function deleteSchedule(scheduleId: string): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase.from('schedules').delete().eq('id', scheduleId);
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
 }
 
 export async function fetchAttendanceRecords(
@@ -530,8 +595,9 @@ export async function fetchAttendanceRecords(
     .from('attendance_records')
     .select('*')
     .eq('school_id', schoolId)
+    .order('attendance_date', { ascending: false })
     .order('recorded_at', { ascending: false });
-  if (error) return { connected: true, data: null, error: error.message };
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
   return { connected: true, data: data as AttendanceRecord[], error: null };
 }
 
@@ -539,13 +605,119 @@ export async function recordAttendance(
   input: Omit<AttendanceRecord, 'id' | 'recorded_at'>
 ): Promise<ServiceResult<AttendanceRecord>> {
   if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const nowIso = new Date().toISOString();
+
+  if (input.schedule_id === null) {
+    const existingRes = await supabase
+      .from('attendance_records')
+      .select('id')
+      .eq('school_id', input.school_id)
+      .eq('student_id', input.student_id)
+      .eq('attendance_date', input.attendance_date)
+      .is('schedule_id', null)
+      .maybeSingle();
+
+    if (existingRes.error) {
+      return { connected: true, data: null, error: formatSupabaseError(existingRes.error.message) };
+    }
+    if (existingRes.data?.id) {
+      const { data, error } = await supabase
+        .from('attendance_records')
+        .update({
+          classroom_id: input.classroom_id,
+          status: input.status,
+          notes: input.notes,
+          recorded_by: input.recorded_by,
+          recorded_at: nowIso,
+        })
+        .eq('id', existingRes.data.id)
+        .select()
+        .single();
+      if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+      return { connected: true, data: data as AttendanceRecord, error: null };
+    }
+    const { data, error } = await supabase
+      .from('attendance_records')
+      .insert({ ...input, recorded_at: nowIso })
+      .select()
+      .single();
+    if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+    return { connected: true, data: data as AttendanceRecord, error: null };
+  }
+
   const { data, error } = await supabase
     .from('attendance_records')
-    .upsert(input, { onConflict: 'school_id,student_id,attendance_date,schedule_id' })
+    .upsert({ ...input, recorded_at: nowIso }, { onConflict: 'school_id,student_id,attendance_date,schedule_id' })
     .select()
     .single();
-  if (error) return { connected: true, data: null, error: error.message };
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
   return { connected: true, data: data as AttendanceRecord, error: null };
+}
+
+export async function upsertAttendanceBatch(
+  rows: Omit<AttendanceRecord, 'id' | 'recorded_at'>[]
+): Promise<ServiceResult<AttendanceRecord[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  if (rows.length === 0) return { connected: true, data: [], error: null };
+  const nowIso = new Date().toISOString();
+
+  const withSchedule = rows.filter((r) => r.schedule_id !== null);
+  const withoutSchedule = rows.filter((r) => r.schedule_id === null);
+  const results: AttendanceRecord[] = [];
+
+  if (withSchedule.length > 0) {
+    const payload = withSchedule.map((r) => ({ ...r, recorded_at: nowIso }));
+    const { data, error } = await supabase
+      .from('attendance_records')
+      .upsert(payload, { onConflict: 'school_id,student_id,attendance_date,schedule_id' })
+      .select();
+    if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+    results.push(...((data as AttendanceRecord[]) ?? []));
+  }
+
+  // Untuk baris tanpa jadwal (schedule_id IS NULL), hindari duplikasi karena ON CONFLICT PostgreSQL mengabaikan NULL
+  for (const row of withoutSchedule) {
+    const res = await recordAttendance(row);
+    if (res.error) return { connected: true, data: null, error: res.error };
+    if (res.data) results.push(res.data);
+  }
+
+  return { connected: true, data: results, error: null };
+}
+
+export async function fetchTeacherAttendanceRecords(
+  schoolId: string
+): Promise<ServiceResult<TeacherAttendanceRecord[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('teacher_attendance_records')
+    .select('*')
+    .eq('school_id', schoolId)
+    .order('attendance_date', { ascending: false })
+    .order('recorded_at', { ascending: false });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as TeacherAttendanceRecord[], error: null };
+}
+
+export async function upsertTeacherAttendance(input: {
+  school_id: string;
+  teacher_id: string;
+  attendance_date: string;
+  status: TeacherAttendanceStatus;
+  notes: string | null;
+  recorded_by: string | null;
+}): Promise<ServiceResult<TeacherAttendanceRecord>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('teacher_attendance_records')
+    .upsert(
+      { ...input, recorded_at: new Date().toISOString() },
+      { onConflict: 'school_id,teacher_id,attendance_date' }
+    )
+    .select()
+    .single();
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as TeacherAttendanceRecord, error: null };
 }
 
 export async function fetchDashboardCounts(
@@ -636,6 +808,11 @@ export async function updateSchoolSettings(
       | 'address'
       | 'contact_name'
       | 'academic_year'
+      | 'active_semester'
+      | 'phone'
+      | 'email'
+      | 'logo_url'
+      | 'principal_name'
       | 'check_in_start'
       | 'late_threshold'
     >
@@ -761,4 +938,488 @@ export async function toggleStudentActive(
   if (error) return { connected: true, data: null, error: error.message };
   return { connected: true, data: data as Student, error: null };
 }
+
+export async function listSchoolInvites(
+  schoolId: string
+): Promise<ServiceResult<AccountInviteMeta[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase.rpc('list_school_invites', { p_school_id: schoolId });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: (data as AccountInviteMeta[]) ?? [], error: null };
+}
+
+export async function createMemberInvite(input: {
+  role: 'teacher' | 'student';
+  targetId: string;
+  email?: string | null;
+}): Promise<ServiceResult<CreatedAccountInvite>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase.rpc('create_member_invite', {
+    p_role: input.role,
+    p_target_id: input.targetId,
+    p_email: input.email?.trim().toLowerCase() || null,
+  });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as CreatedAccountInvite, error: null };
+}
+
+export async function revokeMemberInvite(input: {
+  role: 'teacher' | 'student';
+  targetId: string;
+}): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase.rpc('revoke_member_invite', {
+    p_role: input.role,
+    p_target_id: input.targetId,
+  });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
+}
+
+export async function activateMemberAccountWithCode(
+  inviteCode: string
+): Promise<ServiceResult<ActivatedAccountResult>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase.rpc('activate_member_account', {
+    p_invite_code: inviteCode,
+  });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as ActivatedAccountResult, error: null };
+}
+
+export async function registerOrClaimInvitedAccount(payload: {
+  email: string;
+  password: string;
+  inviteCode: string;
+  existingAccount: boolean;
+}): Promise<
+  ServiceResult<{
+    userId: string;
+    hasSession: boolean;
+    activated?: ActivatedAccountResult;
+  }>
+> {
+  if (!supabase) {
+    return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  }
+
+  const normalizedEmail = payload.email.trim().toLowerCase();
+  const normalizedCode = payload.inviteCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (normalizedCode.length !== 12) {
+    return {
+      connected: true,
+      data: null,
+      error: 'Kode aktivasi harus terdiri dari 12 karakter (contoh: XXXX-XXXX-XXXX).',
+    };
+  }
+
+  let userId: string | undefined;
+  let hasSession = false;
+
+  if (payload.existingAccount) {
+    const signInRes = await supabase.auth.signInWithPassword({
+      email: normalizedEmail,
+      password: payload.password,
+    });
+    if (signInRes.error) {
+      return { connected: true, data: null, error: formatSupabaseError(signInRes.error.message) };
+    }
+    userId = signInRes.data.user?.id;
+    hasSession = Boolean(signInRes.data.session);
+  } else {
+    const signUpRes = await supabase.auth.signUp({
+      email: normalizedEmail,
+      password: payload.password,
+      options: {
+        data: {
+          pending_invite_code: normalizedCode,
+        },
+      },
+    });
+    if (signUpRes.error) {
+      return { connected: true, data: null, error: formatSupabaseError(signUpRes.error.message) };
+    }
+    if (
+      signUpRes.data.user &&
+      Array.isArray(signUpRes.data.user.identities) &&
+      signUpRes.data.user.identities.length === 0
+    ) {
+      return {
+        connected: true,
+        data: null,
+        error:
+          'Email ini sudah terdaftar. Pilih opsi "Sudah punya akun" di atas untuk langsung mengaktifkan dengan kode.',
+      };
+    }
+    userId = signUpRes.data.user?.id;
+    hasSession = Boolean(signUpRes.data.session);
+  }
+
+  if (!userId) {
+    return { connected: true, data: null, error: 'Gagal memproses akun autentikasi.' };
+  }
+
+  if (!hasSession) {
+    return { connected: true, data: { userId, hasSession: false }, error: null };
+  }
+
+  const claimRes = await activateMemberAccountWithCode(normalizedCode);
+  if (claimRes.error || !claimRes.data) {
+    await supabase.auth.signOut();
+    const baseErr = claimRes.error ?? 'Kode aktivasi tidak valid.';
+    return {
+      connected: true,
+      data: null,
+      error: payload.existingAccount
+        ? baseErr
+        : `${baseErr} Jika Anda memperbaiki kode, pilih tab "Sudah Punya Akun" agar tidak perlu daftar ulang.`,
+    };
+  }
+
+  await supabase.auth.updateUser({ data: { pending_invite_code: null } });
+
+  return {
+    connected: true,
+    data: { userId, hasSession: true, activated: claimRes.data },
+    error: null,
+  };
+}
+
+export interface ReportDataset {
+  schools: School[];
+  teachers: Teacher[];
+  classrooms: Classroom[];
+  students: Student[];
+  schedules: SubjectSchedule[];
+  attendanceRecords: AttendanceRecord[];
+  teacherAttendanceRecords: TeacherAttendanceRecord[];
+  teacherAttendanceError: string | null;
+}
+
+export async function fetchReportDataset(
+  schoolId: string | null
+): Promise<ServiceResult<ReportDataset>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+
+  const schoolsQ = schoolId
+    ? supabase.from('schools').select('*').eq('id', schoolId)
+    : supabase.from('schools').select('*').order('name', { ascending: true });
+  const teachersQ = schoolId
+    ? supabase.from('teachers').select('*').eq('school_id', schoolId).order('full_name', { ascending: true })
+    : supabase.from('teachers').select('*').order('full_name', { ascending: true });
+  const classroomsQ = schoolId
+    ? supabase.from('classrooms').select('*').eq('school_id', schoolId).order('name', { ascending: true })
+    : supabase.from('classrooms').select('*').order('name', { ascending: true });
+  const studentsQ = schoolId
+    ? supabase.from('students').select('*').eq('school_id', schoolId).order('full_name', { ascending: true })
+    : supabase.from('students').select('*').order('full_name', { ascending: true });
+  const schedulesQ = schoolId
+    ? supabase.from('schedules').select('*').eq('school_id', schoolId).order('day_of_week', { ascending: true })
+    : supabase.from('schedules').select('*').order('day_of_week', { ascending: true });
+  const attendanceQ = schoolId
+    ? supabase
+        .from('attendance_records')
+        .select('*')
+        .eq('school_id', schoolId)
+        .order('attendance_date', { ascending: false })
+        .order('recorded_at', { ascending: false })
+    : supabase
+        .from('attendance_records')
+        .select('*')
+        .order('attendance_date', { ascending: false })
+        .order('recorded_at', { ascending: false });
+  const teacherAttQ = schoolId
+    ? supabase
+        .from('teacher_attendance_records')
+        .select('*')
+        .eq('school_id', schoolId)
+        .order('attendance_date', { ascending: false })
+        .order('recorded_at', { ascending: false })
+    : supabase
+        .from('teacher_attendance_records')
+        .select('*')
+        .order('attendance_date', { ascending: false })
+        .order('recorded_at', { ascending: false });
+
+  const [sRes, tRes, cRes, stRes, scRes, aRes, taRes] = await Promise.all([
+    schoolsQ,
+    teachersQ,
+    classroomsQ,
+    studentsQ,
+    schedulesQ,
+    attendanceQ,
+    teacherAttQ,
+  ]);
+
+  const fatalError = sRes.error || tRes.error || cRes.error || stRes.error || scRes.error || aRes.error;
+  if (fatalError) {
+    return { connected: true, data: null, error: formatSupabaseError(fatalError.message) };
+  }
+
+  return {
+    connected: true,
+    data: {
+      schools: (sRes.data as School[]) ?? [],
+      teachers: (tRes.data as Teacher[]) ?? [],
+      classrooms: (cRes.data as Classroom[]) ?? [],
+      students: (stRes.data as Student[]) ?? [],
+      schedules: (scRes.data as SubjectSchedule[]) ?? [],
+      attendanceRecords: (aRes.data as AttendanceRecord[]) ?? [],
+      teacherAttendanceRecords: taRes.error ? [] : ((taRes.data as TeacherAttendanceRecord[]) ?? []),
+      teacherAttendanceError: taRes.error ? formatSupabaseError(taRes.error.message) : null,
+    },
+    error: null,
+  };
+}
+
+export function isSafeLogoUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return /^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(url.trim());
+}
+
+export async function fetchAcademicYears(
+  schoolId: string
+): Promise<ServiceResult<AcademicYearRecord[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('academic_years')
+    .select('*')
+    .eq('school_id', schoolId)
+    .order('name', { ascending: false });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: (data as AcademicYearRecord[]) ?? [], error: null };
+}
+
+export async function saveAcademicYear(input: {
+  id?: string;
+  school_id: string;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+}): Promise<ServiceResult<AcademicYearRecord>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const q = input.id
+    ? supabase
+        .from('academic_years')
+        .update({ name: input.name, start_date: input.start_date, end_date: input.end_date })
+        .eq('id', input.id)
+        .select()
+        .single()
+    : supabase
+        .from('academic_years')
+        .insert({
+          school_id: input.school_id,
+          name: input.name,
+          start_date: input.start_date,
+          end_date: input.end_date,
+          is_active: false,
+        })
+        .select()
+        .single();
+  const { data, error } = await q;
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as AcademicYearRecord, error: null };
+}
+
+export async function activateAcademicYear(
+  schoolId: string,
+  yearId: string
+): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase.rpc('set_active_academic_year', {
+    p_school_id: schoolId,
+    p_year_id: yearId,
+  });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
+}
+
+export async function fetchSemesters(
+  schoolId: string
+): Promise<ServiceResult<SemesterRecord[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('semesters')
+    .select('*')
+    .eq('school_id', schoolId)
+    .order('created_at', { ascending: false });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: (data as SemesterRecord[]) ?? [], error: null };
+}
+
+export async function saveSemester(input: {
+  id?: string;
+  school_id: string;
+  academic_year_id: string;
+  name: 'Ganjil' | 'Genap';
+  start_date: string | null;
+  end_date: string | null;
+}): Promise<ServiceResult<SemesterRecord>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const q = input.id
+    ? supabase
+        .from('semesters')
+        .update({ name: input.name, start_date: input.start_date, end_date: input.end_date })
+        .eq('id', input.id)
+        .select()
+        .single()
+    : supabase
+        .from('semesters')
+        .insert({
+          school_id: input.school_id,
+          academic_year_id: input.academic_year_id,
+          name: input.name,
+          start_date: input.start_date,
+          end_date: input.end_date,
+          is_active: false,
+        })
+        .select()
+        .single();
+  const { data, error } = await q;
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as SemesterRecord, error: null };
+}
+
+export async function activateSemester(
+  schoolId: string,
+  semesterId: string
+): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase.rpc('set_active_semester', {
+    p_school_id: schoolId,
+    p_semester_id: semesterId,
+  });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
+}
+
+export async function fetchAnnouncements(
+  schoolId: string | null
+): Promise<ServiceResult<AnnouncementRecord[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const q = schoolId
+    ? supabase
+        .from('announcements')
+        .select('*')
+        .eq('school_id', schoolId)
+        .order('published_at', { ascending: false })
+    : supabase
+        .from('announcements')
+        .select('*')
+        .order('published_at', { ascending: false });
+  const { data, error } = await q;
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: (data as AnnouncementRecord[]) ?? [], error: null };
+}
+
+export async function saveAnnouncement(input: {
+  id?: string;
+  school_id: string;
+  title: string;
+  body: string;
+  audience: AnnouncementAudience;
+  status: AnnouncementStatus;
+  published_at: string;
+  created_by: string | null;
+}): Promise<ServiceResult<AnnouncementRecord>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const q = input.id
+    ? supabase
+        .from('announcements')
+        .update({
+          title: input.title,
+          body: input.body,
+          audience: input.audience,
+          status: input.status,
+          published_at: input.published_at,
+        })
+        .eq('id', input.id)
+        .select()
+        .single()
+    : supabase
+        .from('announcements')
+        .insert({
+          school_id: input.school_id,
+          title: input.title,
+          body: input.body,
+          audience: input.audience,
+          status: input.status,
+          published_at: input.published_at,
+          created_by: input.created_by,
+        })
+        .select()
+        .single();
+  const { data, error } = await q;
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as AnnouncementRecord, error: null };
+}
+
+export async function deleteAnnouncement(id: string): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase.from('announcements').delete().eq('id', id);
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
+}
+
+export async function fetchReadAnnouncementIds(
+  profileId: string
+): Promise<ServiceResult<string[]>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('announcement_reads')
+    .select('announcement_id')
+    .eq('profile_id', profileId);
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return {
+    connected: true,
+    data: ((data as { announcement_id: string }[]) ?? []).map((r) => r.announcement_id),
+    error: null,
+  };
+}
+
+export async function markAnnouncementRead(
+  announcementId: string,
+  profileId: string
+): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase
+    .from('announcement_reads')
+    .upsert(
+      { announcement_id: announcementId, profile_id: profileId, read_at: new Date().toISOString() },
+      { onConflict: 'announcement_id,profile_id' }
+    );
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
+}
+
+export async function updateOwnProfileInfo(
+  profileId: string,
+  input: { full_name: string; phone: string | null }
+): Promise<ServiceResult<import('../types/database').Profile>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ full_name: input.full_name, phone: input.phone })
+    .eq('id', profileId)
+    .select()
+    .single();
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: data as import('../types/database').Profile, error: null };
+}
+
+export async function setAccountActiveStatus(
+  profileId: string,
+  isActive: boolean
+): Promise<ServiceResult<boolean>> {
+  if (!supabase) return { connected: false, data: null, error: SUPABASE_UNCONNECTED_MESSAGE };
+  const { error } = await supabase.rpc('set_account_active_status', {
+    p_profile_id: profileId,
+    p_is_active: isActive,
+  });
+  if (error) return { connected: true, data: null, error: formatSupabaseError(error.message) };
+  return { connected: true, data: true, error: null };
+}
+
+
+
 

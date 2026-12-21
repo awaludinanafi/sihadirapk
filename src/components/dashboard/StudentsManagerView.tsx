@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Inbox, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import type { Classroom, Profile, School, Student } from '../../types/database';
+import { Inbox, KeyRound, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import type { AccountInviteMeta, Classroom, Profile, School, Student } from '../../types/database';
 import {
   createStudent,
   deleteStudent,
@@ -8,8 +8,10 @@ import {
   fetchSchools,
   fetchStudents,
   isSupabaseConfigured,
+  listSchoolInvites,
   updateStudent,
 } from '../../lib/supabase';
+import { AccountInviteModal } from './AccountInviteModal';
 
 interface StudentsManagerViewProps {
   profile: Profile | null;
@@ -26,6 +28,7 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
   const [schoolId, setSchoolId] = useState<string>(profile?.school_id ?? '');
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<Classroom[]>([]);
+  const [invitesMap, setInvitesMap] = useState<Record<string, AccountInviteMeta>>({});
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Semua' | 'Aktif' | 'Nonaktif'>('Semua');
@@ -36,10 +39,12 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Student | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Student | null>(null);
+  const [inviteTarget, setInviteTarget] = useState<Student | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [nis, setNis] = useState('');
   const [nisn, setNisn] = useState('');
+  const [studentEmail, setStudentEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState<'L' | 'P'>('L');
   const [birthDate, setBirthDate] = useState('');
@@ -60,6 +65,18 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
     });
   }, [isSuperAdmin]);
 
+  const loadInvites = async (targetSchoolId: string) => {
+    if (!canManage || !targetSchoolId) return;
+    const invRes = await listSchoolInvites(targetSchoolId);
+    const next: Record<string, AccountInviteMeta> = {};
+    for (const inv of invRes.data ?? []) {
+      if (inv.target_role === 'student' && inv.student_id) {
+        next[inv.student_id] = inv;
+      }
+    }
+    setInvitesMap(next);
+  };
+
   const loadAll = async (targetSchoolId: string) => {
     setLoading(true);
     setErrorMsg(null);
@@ -71,12 +88,19 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
     if (stRes.error) setErrorMsg(stRes.error);
     else setStudents(stRes.data ?? []);
     if (cRes.data) setClasses(cRes.data);
+    await loadInvites(targetSchoolId);
   };
 
   useEffect(() => {
+    setClassFilter('ALL');
+    setEditing(null);
+    setConfirmDelete(null);
+    setModalOpen(false);
+    setInviteTarget(null);
     if (!isSupabaseConfigured || !profile || !schoolId) {
       setStudents([]);
       setClasses([]);
+      setInvitesMap({});
       return;
     }
     void loadAll(schoolId);
@@ -88,6 +112,7 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
     setEditing(null);
     setNis('');
     setNisn('');
+    setStudentEmail('');
     setFullName('');
     setGender('L');
     setBirthDate('');
@@ -104,6 +129,7 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
     setEditing(s);
     setNis(s.nis_nisn);
     setNisn(s.nisn ?? '');
+    setStudentEmail(s.email ?? '');
     setFullName(s.full_name);
     setGender(s.gender);
     setBirthDate(s.birth_date ?? '');
@@ -138,9 +164,25 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
       setFormError('Nama lengkap siswa wajib diisi (minimal 2 karakter).');
       return;
     }
+    const trimmedEmail = studentEmail.trim().toLowerCase();
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setFormError('Format email login siswa belum sesuai.');
+      return;
+    }
 
     setSubmitting(true);
-    const payload = {
+    const payload: Parameters<typeof updateStudent>[1] & {
+      nis_nisn: string;
+      nisn: string | null;
+      full_name: string;
+      gender: 'L' | 'P';
+      birth_date: string | null;
+      address: string | null;
+      guardian_name: string | null;
+      guardian_phone: string | null;
+      classroom_id: string | null;
+      is_active: boolean;
+    } = {
       nis_nisn: nis.trim(),
       nisn: trimmedNisn || null,
       full_name: fullName.trim(),
@@ -152,6 +194,9 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
       classroom_id: classroomId || null,
       is_active: isActive,
     };
+    if (trimmedEmail || (editing && editing.email)) {
+      payload.email = trimmedEmail || null;
+    }
 
     const res = editing
       ? await updateStudent(editing.id, payload)
@@ -311,6 +356,7 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
                 <th className="px-4 py-3.5 whitespace-nowrap">Tgl. Lahir</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Orang Tua / Wali</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
+                <th className="px-4 py-3.5 whitespace-nowrap">Akun Login</th>
                 {canManage && <th className="px-4 py-3.5 text-right whitespace-nowrap">Aksi</th>}
               </tr>
             </thead>
@@ -351,9 +397,34 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
                         {s.is_active ? 'Aktif' : 'Nonaktif'}
                       </span>
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {s.profile_id ? (
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#E7F0EC] text-[#094132]">
+                          Aktif
+                        </span>
+                      ) : invitesMap[s.id] ? (
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F3ECDA] text-[#8C6D2E]">
+                          Menunggu
+                        </span>
+                      ) : (
+                        <span className="text-xs text-[#78867F]">Belum aktif</span>
+                      )}
+                    </td>
                     {canManage && (
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {!s.profile_id && (
+                            <button
+                              type="button"
+                              onClick={() => setInviteTarget(s)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-[#8C6D2E] hover:bg-[#F3ECDA] cursor-pointer"
+                              aria-label={`Buat kode aktivasi ${s.full_name}`}
+                              title="Buat Kode Aktivasi Login Siswa"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span className="hidden lg:inline">Kode</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEdit(s)}
@@ -377,7 +448,7 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
                 ))
               ) : (
                 <tr>
-                  <td colSpan={canManage ? 9 : 8} className="px-6 py-14 text-center">
+                  <td colSpan={canManage ? 10 : 9} className="px-6 py-14 text-center">
                     <div className="max-w-sm mx-auto flex flex-col items-center">
                       <div className="w-11 h-11 rounded-full bg-[#F2EFE7] border border-[#E4DFD3] flex items-center justify-center text-[#0D5C46] mb-3">
                         <Inbox className="w-5 h-5" strokeWidth={1.6} />
@@ -455,6 +526,19 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Nama lengkap siswa"
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#FFFFFF] border border-[#E4DFD3] rounded-lg focus:border-[#0D5C46] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-[#17231E] mb-1">
+                  Email Login Siswa{' '}
+                  <span className="text-xs font-normal text-[#78867F]">(opsional)</span>
+                </label>
+                <input
+                  type="email"
+                  value={studentEmail}
+                  onChange={(e) => setStudentEmail(e.target.value)}
+                  placeholder="siswa@email.com (atau kosongkan)"
                   className="w-full px-3.5 py-2.5 text-sm bg-[#FFFFFF] border border-[#E4DFD3] rounded-lg focus:border-[#0D5C46] focus:outline-none"
                 />
               </div>
@@ -608,6 +692,21 @@ export function StudentsManagerView({ profile, onOpenSupabaseGuide }: StudentsMa
             </div>
           </div>
         </div>
+      )}
+
+      {inviteTarget && (
+        <AccountInviteModal
+          key={inviteTarget.id}
+          open={true}
+          role="student"
+          targetId={inviteTarget.id}
+          fullName={inviteTarget.full_name}
+          defaultEmail={inviteTarget.email ?? null}
+          existingInvite={invitesMap[inviteTarget.id] ?? null}
+          onClose={() => setInviteTarget(null)}
+          onChanged={() => void loadInvites(schoolId)}
+          onOpenSupabaseGuide={onOpenSupabaseGuide}
+        />
       )}
     </div>
   );

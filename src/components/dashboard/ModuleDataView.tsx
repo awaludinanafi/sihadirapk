@@ -11,9 +11,7 @@ import {
 } from 'lucide-react';
 import type { Profile } from '../../types/database';
 import {
-  fetchAttendanceRecords,
   fetchProfiles,
-  fetchSchedules,
   fetchSchools,
   isSupabaseConfigured,
   PLANNED_SUPABASE_TABLES,
@@ -25,25 +23,23 @@ import { SchoolProfileView } from './SchoolProfileView';
 import { TeachersManagerView } from './TeachersManagerView';
 import { ClassesManagerView } from './ClassesManagerView';
 import { StudentsManagerView } from './StudentsManagerView';
+import { SchedulesManagerView } from './SchedulesManagerView';
+import { AttendanceManagerView } from './AttendanceManagerView';
+import { ReportsModuleView } from './ReportsModuleView';
+import { AnnouncementsView } from './AnnouncementsView';
+import { AccountSettingsView } from './AccountSettingsView';
 
 interface ModuleDataViewProps {
   section: NavItemConfig;
   profile: Profile | null;
+  onProfileUpdated?: (profile: Profile) => void;
   onOpenSupabaseGuide: () => void;
 }
-
-const DAY_NAMES: Record<number, string> = {
-  1: 'Senin',
-  2: 'Selasa',
-  3: 'Rabu',
-  4: 'Kamis',
-  5: 'Jumat',
-  6: 'Sabtu',
-};
 
 export function ModuleDataView({
   section,
   profile,
+  onProfileUpdated,
   onOpenSupabaseGuide,
 }: ModuleDataViewProps) {
   if (section.id === 'settings') {
@@ -70,8 +66,28 @@ export function ModuleDataView({
     );
   }
 
+  if (section.id === 'schedules') {
+    return (
+      <SchedulesManagerView profile={profile} onOpenSupabaseGuide={onOpenSupabaseGuide} />
+    );
+  }
+
+  if (section.id === 'attendance') {
+    return (
+      <AttendanceManagerView profile={profile} onOpenSupabaseGuide={onOpenSupabaseGuide} />
+    );
+  }
+
+  if (section.id === 'reports' || section.id === 'history') {
+    return <ReportsModuleView profile={profile} />;
+  }
+
   if (section.id === 'leave-request') {
     return <LeaveRequestView onOpenSupabaseGuide={onOpenSupabaseGuide} />;
+  }
+
+  if (section.id === 'announcements') {
+    return <AnnouncementsView profile={profile} />;
   }
 
   if (section.id === 'integration') {
@@ -79,7 +95,7 @@ export function ModuleDataView({
   }
 
   if (section.id === 'profile') {
-    return <ProfileView profile={profile} onOpenSupabaseGuide={onOpenSupabaseGuide} />;
+    return <AccountSettingsView profile={profile} onProfileUpdated={onProfileUpdated} />;
   }
 
   return (
@@ -141,35 +157,6 @@ function StandardTableModuleView({
               p.school_id ?? 'Platform',
               p.role,
               p.created_at.slice(0, 10),
-            ])
-          );
-        }
-      } else if (section.id === 'schedules' && profile.school_id) {
-        const res = await fetchSchedules(profile.school_id);
-        if (!cancelled && res.data) {
-          setRows(
-            res.data.map((sc) => [
-              DAY_NAMES[sc.day_of_week] ?? String(sc.day_of_week),
-              sc.start_time.slice(0, 5),
-              sc.end_time.slice(0, 5),
-              sc.classroom_id,
-              sc.teacher_id,
-              sc.subject_or_activity,
-            ])
-          );
-        }
-      } else if ((section.id === 'attendance' || section.id === 'history') && profile.school_id) {
-        const res = await fetchAttendanceRecords(profile.school_id);
-        if (!cancelled && res.data) {
-          setRows(
-            res.data.map((a) => [
-              a.attendance_date,
-              a.student_id,
-              a.classroom_id,
-              a.status,
-              a.notes ?? '—',
-              a.recorded_by ?? '—',
-              a.recorded_at.slice(0, 16).replace('T', ' '),
             ])
           );
         }
@@ -361,14 +348,25 @@ function StandardTableModuleView({
                         </p>
                       )}
                       <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                        <button
-                          type="button"
-                          onClick={onOpenSupabaseGuide}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#FAF8F3] bg-[#0D5C46] hover:bg-[#094132] rounded-lg transition-colors cursor-pointer"
-                        >
-                          <Database className="w-3.5 h-3.5" />
-                          Hubungkan Supabase
-                        </button>
+                        {!isSupabaseConfigured ? (
+                          <button
+                            type="button"
+                            onClick={onOpenSupabaseGuide}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#FAF8F3] bg-[#0D5C46] hover:bg-[#094132] rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Database className="w-3.5 h-3.5" />
+                            Hubungkan Supabase
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={onOpenSupabaseGuide}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#0D5C46] bg-[#FFFFFF] border border-[#E4DFD3] hover:border-[#0D5C46] rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Database className="w-3.5 h-3.5" />
+                            Panduan Database
+                          </button>
+                        )}
                         {searchQuery && (
                           <button
                             type="button"
@@ -417,7 +415,9 @@ function LeaveRequestView({ onOpenSupabaseGuide }: { onOpenSupabaseGuide: () => 
       return;
     }
     setFeedback(
-      'Pengajuan izin belum dapat dikirim karena backend Supabase belum terhubung.'
+      isSupabaseConfigured
+        ? 'Fitur pengajuan izin daring belum diaktifkan karena tabel permohonan izin (leave_requests) belum tersedia di database. Sementara ini, sampaikan izin/sakit langsung kepada wali kelas atau guru piket.'
+        : 'Pengajuan izin belum dapat dikirim karena backend Supabase belum terhubung.'
     );
   };
 
@@ -431,7 +431,9 @@ function LeaveRequestView({ onOpenSupabaseGuide }: { onOpenSupabaseGuide: () => 
         <div className="pb-3 border-b border-[#E4DFD3]">
           <h2 className="text-base font-semibold text-[#17231E]">Formulir Izin / Sakit</h2>
           <p className="text-xs text-[#52615A] mt-0.5">
-            Permohonan akan diteruskan ke wali kelas setelah sistem terhubung ke Supabase.
+            {isSupabaseConfigured
+              ? 'Modul pengiriman izin daring ke wali kelas menunggu penambahan tabel permohonan izin di database.'
+              : 'Permohonan akan diteruskan ke wali kelas setelah sistem terhubung ke Supabase.'}
           </p>
         </div>
 
@@ -503,46 +505,6 @@ function LeaveRequestView({ onOpenSupabaseGuide }: { onOpenSupabaseGuide: () => 
           </button>
         </div>
       </form>
-    </div>
-  );
-}
-
-function ProfileView({
-  profile,
-  onOpenSupabaseGuide,
-}: {
-  profile: Profile | null;
-  onOpenSupabaseGuide: () => void;
-}) {
-  return (
-    <div className="max-w-2xl bg-[#FFFFFF] border border-[#E4DFD3] rounded-xl p-6 space-y-4">
-      <h2 className="text-base font-semibold text-[#17231E]">Profil Pengguna</h2>
-      {!profile && (
-        <p className="text-sm text-[#52615A] leading-relaxed">
-          Data profil pribadi belum tersedia karena autentikasi belum aktif. Tidak ada nama
-          atau identitas buatan yang ditampilkan.
-        </p>
-      )}
-      <div className="divide-y divide-[#E4DFD3] border-y border-[#E4DFD3] text-sm">
-        {[
-          { label: 'Nama Lengkap', value: profile?.full_name ?? '—' },
-          { label: 'Email', value: profile?.email ?? '—' },
-          { label: 'ID Sekolah', value: profile?.school_id ?? '—' },
-          { label: 'Nomor Telepon', value: profile?.phone ?? '—' },
-        ].map((row) => (
-          <div key={row.label} className="py-3 flex items-center justify-between gap-4">
-            <span className="text-[#52615A]">{row.label}</span>
-            <span className="font-mono text-[#17231E] truncate">{row.value}</span>
-          </div>
-        ))}
-      </div>
-      <button
-        type="button"
-        onClick={onOpenSupabaseGuide}
-        className="px-4 py-2 text-xs font-medium text-[#0D5C46] border border-[#0D5C46]/35 hover:border-[#0D5C46] rounded-lg transition-colors cursor-pointer"
-      >
-        Lihat Panduan Integrasi Supabase
-      </button>
     </div>
   );
 }

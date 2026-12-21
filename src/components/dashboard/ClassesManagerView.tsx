@@ -5,6 +5,7 @@ import {
   createClassroom,
   deleteClassroom,
   fetchClassrooms,
+  fetchSchoolById,
   fetchSchools,
   fetchStudents,
   fetchTeachers,
@@ -28,6 +29,7 @@ export function ClassesManagerView({ profile, onOpenSupabaseGuide }: ClassesMana
   const [classes, setClasses] = useState<Classroom[]>([]);
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [activeSchoolYear, setActiveSchoolYear] = useState<string>('2026/2027');
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -58,19 +60,24 @@ export function ClassesManagerView({ profile, onOpenSupabaseGuide }: ClassesMana
   const loadAll = async (targetSchoolId: string) => {
     setLoading(true);
     setErrorMsg(null);
-    const [cRes, tRes, stRes] = await Promise.all([
+    const [cRes, tRes, stRes, scRes] = await Promise.all([
       fetchClassrooms(targetSchoolId),
       fetchTeachers(targetSchoolId),
       fetchStudents(targetSchoolId),
+      fetchSchoolById(targetSchoolId),
     ]);
     setLoading(false);
     if (cRes.error) setErrorMsg(cRes.error);
     else setClasses(cRes.data ?? []);
     if (tRes.data) setTeachers(tRes.data);
     if (stRes.data) setStudents(stRes.data);
+    if (scRes.data?.academic_year) setActiveSchoolYear(scRes.data.academic_year);
   };
 
   useEffect(() => {
+    setEditing(null);
+    setConfirmDelete(null);
+    setModalOpen(false);
     if (!isSupabaseConfigured || !profile || !schoolId) {
       setClasses([]);
       setTeachers([]);
@@ -92,7 +99,7 @@ export function ClassesManagerView({ profile, onOpenSupabaseGuide }: ClassesMana
     setEditing(null);
     setName('');
     setGradeLevel('');
-    setAcademicYear('2026/2027');
+    setAcademicYear(activeSchoolYear || '2026/2027');
     setHomeroomTeacherId('');
     setCapacity('');
     setFormError(null);

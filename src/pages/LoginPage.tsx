@@ -7,6 +7,7 @@ import { AuthLayout } from '../components/auth/AuthLayout';
 interface LoginPageProps {
   onBackHome: () => void;
   onGoRegister: () => void;
+  onGoActivate: () => void;
   onGoForgotPassword: () => void;
   onAuthenticated: (userId: string) => Promise<{ ok: boolean; error?: string }>;
   onOpenDashboardPreview: (role: UserRole) => void;
@@ -18,6 +19,7 @@ const PREVIEW_ROLES: UserRole[] = ['super_admin', 'school_admin', 'teacher', 'st
 export function LoginPage({
   onBackHome,
   onGoRegister,
+  onGoActivate,
   onGoForgotPassword,
   onAuthenticated,
   onOpenDashboardPreview,
@@ -233,16 +235,28 @@ export function LoginPage({
         </button>
       </form>
 
-      <p className="mt-6 text-center text-sm text-[#52615A]">
-        Belum mendaftarkan lembaga?{' '}
-        <button
-          type="button"
-          onClick={onGoRegister}
-          className="font-semibold text-[#0D5C46] hover:text-[#094132] underline-offset-4 hover:underline cursor-pointer"
-        >
-          Daftar Sekolah
-        </button>
-      </p>
+      <div className="mt-6 text-center text-sm text-[#52615A] space-y-2">
+        <p>
+          Belum mendaftarkan lembaga?{' '}
+          <button
+            type="button"
+            onClick={onGoRegister}
+            className="font-semibold text-[#0D5C46] hover:text-[#094132] underline-offset-4 hover:underline cursor-pointer"
+          >
+            Daftar Sekolah
+          </button>
+        </p>
+        <p>
+          Guru atau siswa punya kode?{' '}
+          <button
+            type="button"
+            onClick={onGoActivate}
+            className="font-semibold text-[#8C6D2E] hover:text-[#5B4519] underline-offset-4 hover:underline cursor-pointer"
+          >
+            Aktivasi Akun
+          </button>
+        </p>
+      </div>
 
       {/* Honest UI Design Preview Access */}
       <div className="mt-8 pt-6 border-t border-[#E4DFD3]">

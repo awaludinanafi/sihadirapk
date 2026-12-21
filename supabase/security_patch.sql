@@ -54,8 +54,10 @@ as $$
 begin
   if current_user not in ('postgres', 'supabase_admin')
      and coalesce(public.current_user_role()::text, '') <> 'super_admin' then
-    if new.role is distinct from old.role or new.school_id is distinct from old.school_id then
-      raise exception 'Perubahan peran atau sekolah hanya dapat dilakukan oleh Super Admin.';
+    if new.role is distinct from old.role
+       or new.school_id is distinct from old.school_id
+       or new.email is distinct from old.email then
+      raise exception 'Perubahan peran, sekolah, atau email akun hanya dapat dilakukan oleh pengelola berwenang.';
     end if;
   end if;
   return new;
@@ -148,6 +150,7 @@ grant execute on function public.register_school_onboarding(text, text, text, pu
 
 -- 4. Perketat RLS SELECT pada students & attendance_records agar guru & siswa sesuai kewenangan
 drop policy if exists "Akses data siswa sesuai sekolah" on public.students;
+drop policy if exists "Akses data siswa sesuai sekolah dan peran" on public.students;
 create policy "Akses data siswa sesuai sekolah dan peran"
   on public.students for select
   using (
@@ -191,6 +194,76 @@ create policy "Baca absensi sesuai peran dan sekolah"
           )
         )
       )
+    )
+  );
+
+-- Proteksi kolom sensitif pada schools agar admin sekolah tidak dapat mengubah status atau email admin
+create or replace function public.prevent_school_restricted_field_changes()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if current_user not in ('postgres', 'supabase_admin')
+     and coalesce(public.current_user_role()::text, '') <> 'super_admin' then
+    if new.account_status is distinct from old.account_status
+       or new.admin_email is distinct from old.admin_email
+       or new.id is distinct from old.id then
+      raise exception 'Perubahan status akun sekolah atau email administrator hanya dapat dilakukan oleh Super Admin.';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_prevent_school_restricted_field_changes on public.schools;
+create trigger trg_prevent_school_restricted_field_changes
+  before update on public.schools
+  for each row execute function public.prevent_school_restricted_field_changes();
+
+drop policy if exists "Catat absensi oleh admin sekolah atau guru sekolah terkait" on public.attendance_records;
+create policy "Catat absensi oleh admin sekolah atau guru sekolah terkait"
+  on public.attendance_records for insert
+  with check (
+    school_id = public.current_user_school_id()
+    and public.current_user_role() in ('school_admin', 'teacher')
+    and exists (
+      select 1 from public.students st
+      where st.id = attendance_records.student_id
+        and st.school_id = attendance_records.school_id
+        and (st.classroom_id is null or st.classroom_id = attendance_records.classroom_id)
+    )
+    and (
+      public.current_user_role() = 'school_admin'
+      or exists (
+        select 1 from public.schedules s
+        join public.teachers t on t.id = s.teacher_id
+        where s.school_id = attendance_records.school_id
+          and s.classroom_id = attendance_records.classroom_id
+          and t.profile_id = auth.uid()
+          and (attendance_records.schedule_id is null or s.id = attendance_records.schedule_id)
+      )
+    )
+  );
+
+drop policy if exists "Perbarui absensi oleh admin sekolah atau pencatat" on public.attendance_records;
+create policy "Perbarui absensi oleh admin sekolah atau pencatat"
+  on public.attendance_records for update
+  using (
+    school_id = public.current_user_school_id()
+    and (
+      public.current_user_role() = 'school_admin'
+      or (public.current_user_role() = 'teacher' and recorded_by = auth.uid())
+    )
+  )
+  with check (
+    school_id = public.current_user_school_id()
+    and exists (
+      select 1 from public.students st
+      where st.id = attendance_records.student_id
+        and st.school_id = attendance_records.school_id
+        and (st.classroom_id is null or st.classroom_id = attendance_records.classroom_id)
+    )
+    and (
+      public.current_user_role() = 'school_admin'
+      or (public.current_user_role() = 'teacher' and recorded_by = auth.uid())
     )
   );
 

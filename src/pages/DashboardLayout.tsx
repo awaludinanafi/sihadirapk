@@ -14,6 +14,7 @@ interface DashboardLayoutProps {
   onChangeRole: (role: UserRole) => void;
   onChangeSection: (sectionId: string) => void;
   onExit: () => void;
+  onProfileUpdated?: (profile: Profile) => void;
   onOpenSupabaseGuide: () => void;
 }
 
@@ -26,6 +27,7 @@ export function DashboardLayout({
   onChangeRole,
   onChangeSection,
   onExit,
+  onProfileUpdated,
   onOpenSupabaseGuide,
 }: DashboardLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -54,7 +56,7 @@ export function DashboardLayout({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-64 bg-[#094132] text-[#FAF8F3] flex flex-col border-r border-[#0D5C46] transition-transform duration-200 lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen shrink-0 ${
+        className={`print:hidden fixed inset-y-0 left-0 z-50 w-64 bg-[#094132] text-[#FAF8F3] flex flex-col border-r border-[#0D5C46] transition-transform duration-200 lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen shrink-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
         aria-label="Navigasi sidebar dashboard"
@@ -125,7 +127,7 @@ export function DashboardLayout({
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 bg-[#FAF8F3]/95 backdrop-blur-sm border-b border-[#E4DFD3] px-4 sm:px-8 flex items-center justify-between gap-4">
+        <header className="print:hidden sticky top-0 z-30 h-16 bg-[#FAF8F3]/95 backdrop-blur-sm border-b border-[#E4DFD3] px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -175,8 +177,8 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 max-w-7xl w-full mx-auto">
-          <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <main className="flex-1 px-4 sm:px-8 py-6 sm:py-8 max-w-7xl w-full mx-auto print:p-0 print:max-w-none">
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3 print:hidden">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[#17231E]">
                 {currentSection.sectionTitle}
@@ -202,6 +204,7 @@ export function DashboardLayout({
             <ModuleDataView
               section={currentSection}
               profile={profile}
+              onProfileUpdated={onProfileUpdated}
               onOpenSupabaseGuide={onOpenSupabaseGuide}
             />
           )}

@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
 import type { Profile, UserRole } from './types/database';
-import { fetchUserProfile, getCurrentSession, supabase } from './lib/supabase';
+import {
+  activateMemberAccountWithCode,
+  fetchUserProfile,
+  getCurrentSession,
+  signOutSupabase,
+  supabase,
+} from './lib/supabase';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterSchoolPage } from './pages/RegisterSchoolPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
+import { ActivateAccountPage } from './pages/ActivateAccountPage';
 import { DashboardLayout } from './pages/DashboardLayout';
 import { SupabaseGuideModal } from './components/common/SupabaseGuideModal';
 
@@ -12,16 +19,24 @@ type AppRoute =
   | { page: 'landing' }
   | { page: 'login' }
   | { page: 'register' }
+  | { page: 'activate'; code?: string }
   | { page: 'forgot-password' }
   | { page: 'dashboard'; role: UserRole; section: string };
 
 const VALID_ROLES: UserRole[] = ['super_admin', 'school_admin', 'teacher', 'student'];
 
 function parseHashRoute(): AppRoute {
-  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  const fullRaw = window.location.hash.replace(/^#\/?/, '').trim();
+  const [pathPart, queryPart] = fullRaw.split('?');
+  const raw = (pathPart ?? '').trim();
   if (!raw || raw === 'landing') return { page: 'landing' };
   if (raw === 'login') return { page: 'login' };
   if (raw === 'daftar-sekolah' || raw === 'register') return { page: 'register' };
+  if (raw === 'aktivasi-akun' || raw === 'activate') {
+    const params = new URLSearchParams(queryPart ?? '');
+    const code = params.get('code')?.trim() || undefined;
+    return { page: 'activate', code };
+  }
   if (raw === 'lupa-password' || raw === 'forgot-password') return { page: 'forgot-password' };
   if (raw.startsWith('dashboard')) {
     const [, rolePart, sectionPart] = raw.split('/');
@@ -41,6 +56,10 @@ function serializeRoute(route: AppRoute): string {
       return '#/login';
     case 'register':
       return '#/daftar-sekolah';
+    case 'activate':
+      return route.code
+        ? `#/aktivasi-akun?code=${encodeURIComponent(route.code)}`
+        : '#/aktivasi-akun';
     case 'forgot-password':
       return '#/lupa-password';
     case 'dashboard':
@@ -85,9 +104,17 @@ export default function App() {
             pending_npyp?: string | null;
             pending_school_level?: string;
             pending_address?: string;
+            pending_invite_code?: string | null;
           }
         | undefined;
-      if (meta?.pending_school_name) {
+      if (meta?.pending_invite_code) {
+        const claimRes = await activateMemberAccountWithCode(meta.pending_invite_code);
+        if (claimRes.error) {
+          return { ok: false, error: claimRes.error };
+        }
+        await supabase.auth.updateUser({ data: { pending_invite_code: null } });
+        res = await fetchUserProfile(userId);
+      } else if (meta?.pending_school_name) {
         const rpcRes = await supabase.rpc('register_school_onboarding', {
           p_school_name: meta.pending_school_name,
           p_npsn: meta.pending_npsn ?? null,
@@ -112,6 +139,16 @@ export default function App() {
         ok: false,
         error:
           'Akun ini berhasil masuk ke Autentikasi, tetapi belum memiliki profil peran di SIHADIR. Hubungi Admin Sekolah atau Super Admin.',
+      };
+    }
+
+    if (res.data.is_active === false) {
+      await signOutSupabase();
+      setActiveProfile(null);
+      return {
+        ok: false,
+        error:
+          'Akun Anda sedang dinonaktifkan oleh pengelola sekolah. Hubungi Admin Sekolah atau Super Admin untuk mengaktifkan kembali.',
       };
     }
 
@@ -182,6 +219,7 @@ export default function App() {
         <LoginPage
           onBackHome={() => navigate({ page: 'landing' })}
           onGoRegister={() => navigate({ page: 'register' })}
+          onGoActivate={() => navigate({ page: 'activate' })}
           onGoForgotPassword={() => {
             setRecoveryMode(false);
             navigate({ page: 'forgot-password' });
@@ -202,6 +240,16 @@ export default function App() {
           onRegisteredSession={(userId) => {
             void syncAndRouteProfile(userId, true);
           }}
+        />
+      )}
+
+      {route.page === 'activate' && (
+        <ActivateAccountPage
+          initialCode={route.code}
+          onBackHome={() => navigate({ page: 'landing' })}
+          onGoLogin={() => navigate({ page: 'login' })}
+          onOpenSupabaseGuide={() => setGuideOpen(true)}
+          onActivatedSession={(userId) => syncAndRouteProfile(userId, true)}
         />
       )}
 
@@ -240,6 +288,7 @@ export default function App() {
             setActiveProfile(null);
             navigate({ page: 'landing' });
           }}
+          onProfileUpdated={(updated) => setActiveProfile(updated)}
           onOpenSupabaseGuide={() => setGuideOpen(true)}
         />
       )}

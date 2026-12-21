@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Clock3, Database, Inbox } from 'lucide-react';
+import { ArrowRight, Bell, Building2, Clock3, Database, Inbox } from 'lucide-react';
 import type {
+  AnnouncementRecord,
   AttendanceRecord,
   DashboardCounts,
   Profile,
@@ -9,10 +10,14 @@ import type {
   UserRole,
 } from '../../types/database';
 import {
+  fetchAnnouncements,
   fetchAttendanceRecords,
   fetchDashboardCounts,
+  fetchReadAnnouncementIds,
   fetchRecentActivities,
+  fetchSchoolById,
   fetchSchools,
+  isSafeLogoUrl,
   isSupabaseConfigured,
   ROLE_META,
 } from '../../lib/supabase';
@@ -62,6 +67,9 @@ export function DashboardOverview({
   const [recentRecords, setRecentRecords] = useState<AttendanceRecord[]>([]);
   const [recentActivities, setRecentActivities] = useState<RecentActivityItem[]>([]);
   const [schoolsList, setSchoolsList] = useState<School[]>([]);
+  const [activeSchool, setActiveSchool] = useState<School | null>(null);
+  const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
   const [range, setRange] = useState<RangeKey>('7d');
 
   useEffect(() => {
@@ -70,6 +78,9 @@ export function DashboardOverview({
       setRecentRecords([]);
       setRecentActivities([]);
       setSchoolsList([]);
+      setActiveSchool(null);
+      setAnnouncements([]);
+      setReadIds(new Set());
       return;
     }
 
@@ -84,11 +95,38 @@ export function DashboardOverview({
       if (!cancelled && res.data) setRecentActivities(res.data);
     });
 
+    void fetchAnnouncements(scopeSchoolId).then((res) => {
+      if (cancelled) return;
+      if (res.data) {
+        const filtered =
+          role === 'super_admin' || role === 'school_admin'
+            ? res.data
+            : res.data.filter(
+                (a) =>
+                  a.status === 'published' &&
+                  (a.audience === 'all' ||
+                    (role === 'teacher' && a.audience === 'teachers') ||
+                    (role === 'student' && a.audience === 'students'))
+              );
+        setAnnouncements(filtered);
+      } else {
+        setAnnouncements([]);
+      }
+    });
+
+    void fetchReadAnnouncementIds(profile.id).then((res) => {
+      if (!cancelled && res.data) setReadIds(new Set(res.data));
+    });
+
     if (role === 'super_admin') {
+      setActiveSchool(null);
       void fetchSchools().then((res) => {
         if (!cancelled && res.data) setSchoolsList(res.data.slice(0, 5));
       });
     } else if (profile.school_id) {
+      void fetchSchoolById(profile.school_id).then((res) => {
+        if (!cancelled && res.data) setActiveSchool(res.data);
+      });
       void fetchAttendanceRecords(profile.school_id).then((res) => {
         if (!cancelled && res.data) setRecentRecords(res.data);
       });
@@ -98,6 +136,10 @@ export function DashboardOverview({
       cancelled = true;
     };
   }, [role, profile]);
+
+  const unreadCount = announcements.filter(
+    (a) => a.status === 'published' && !readIds.has(a.id)
+  ).length;
 
   const kpis = ROLE_KPIS[role];
   const quickLinks = ROLE_NAV_ITEMS[role].filter((item) => item.id !== 'overview').slice(0, 4);
@@ -177,6 +219,52 @@ export function DashboardOverview({
             Panduan Koneksi
           </button>
         </div>
+      )}
+
+      {activeSchool && role !== 'super_admin' && (
+        <section className="bg-[#FFFFFF] border border-[#E4DFD3] rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {isSafeLogoUrl(activeSchool.logo_url) ? (
+              <img
+                src={activeSchool.logo_url!}
+                alt={`Logo ${activeSchool.name}`}
+                className="w-11 h-11 rounded-lg object-contain border border-[#E4DFD3] bg-[#FAF8F3] p-1 shrink-0"
+              />
+            ) : (
+              <div className="w-11 h-11 rounded-lg bg-[#E7F0EC] border border-[#0D5C46]/20 flex items-center justify-center text-[#0D5C46] shrink-0">
+                <Building2 className="w-5 h-5" strokeWidth={1.7} />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-sm sm:text-base font-semibold text-[#17231E] truncate">
+                {activeSchool.name}
+              </p>
+              <p className="text-xs text-[#52615A] mt-0.5 truncate">
+                {[
+                  activeSchool.level,
+                  activeSchool.npsn ? `NPSN ${activeSchool.npsn}` : null,
+                  activeSchool.npyp ? `NPYP ${activeSchool.npyp}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 text-xs shrink-0">
+            <div>
+              <p className="text-[#78867F]">Tahun Ajaran Aktif</p>
+              <p className="font-mono font-semibold text-[#0D5C46]">
+                {activeSchool.academic_year || 'Belum diatur'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[#78867F]">Semester Aktif</p>
+              <p className="font-semibold text-[#17231E]">
+                {activeSchool.active_semester ? `Semester ${activeSchool.active_semester}` : 'Belum diatur'}
+              </p>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* 4 KPI Stat Cards */}
@@ -346,31 +434,62 @@ export function DashboardOverview({
           )}
         </section>
 
-        <section className="bg-[#FFFFFF] border border-[#E4DFD3] rounded-xl p-5 sm:p-6">
-          <div className="flex items-baseline justify-between gap-3 pb-3.5 border-b border-[#E4DFD3]">
-            <h2 className="text-base font-semibold text-[#17231E]">
-              {role === 'super_admin'
-                ? 'Ringkasan Kehadiran Antar Sekolah'
-                : 'Jadwal Kegiatan & Pelajaran'}
-            </h2>
+        <section className="bg-[#FFFFFF] border border-[#E4DFD3] rounded-xl p-5 sm:p-6 flex flex-col">
+          <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#E4DFD3]">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-[#0D5C46] shrink-0" strokeWidth={1.7} />
+              <h2 className="text-base font-semibold text-[#17231E] truncate">
+                Pengumuman Terbaru
+              </h2>
+              {unreadCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-[#0D5C46] text-[#FAF8F3] text-[11px] font-mono tabular-nums shrink-0">
+                  {unreadCount} baru
+                </span>
+              )}
+            </div>
             <button
               type="button"
-              onClick={() =>
-                onSelectSection(role === 'super_admin' ? 'integration' : 'schedules')
-              }
-              className="text-xs font-medium text-[#0D5C46] hover:underline underline-offset-2 cursor-pointer"
+              onClick={() => onSelectSection('announcements')}
+              className="text-xs font-medium text-[#0D5C46] hover:underline underline-offset-2 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Buka modul
+              Lihat semua
             </button>
           </div>
-          <div className="py-8 text-center">
-            <p className="text-sm font-medium text-[#17231E]">Data belum tersedia</p>
-            <p className="text-xs text-[#52615A] mt-1">
-              {role === 'super_admin'
-                ? 'Perbandingan persentase kehadiran antar sekolah akan dihitung dari database aktif.'
-                : 'Jadwal hari, jam mulai, jam selesai, dan mata pelajaran akan dimuat dari tabel schedules.'}
-            </p>
-          </div>
+          {announcements.length > 0 ? (
+            <div className="divide-y divide-[#E4DFD3] mt-1">
+              {announcements.slice(0, 3).map((item) => {
+                const isUnread = item.status === 'published' && !readIds.has(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectSection('announcements')}
+                    className="w-full text-left py-3 hover:bg-[#FAF8F3] -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold text-[#17231E] flex items-center gap-2 truncate">
+                        {isUnread && (
+                          <span className="w-2 h-2 rounded-full bg-[#C4A15A] shrink-0" aria-label="Belum dibaca" />
+                        )}
+                        <span className="truncate">{item.title}</span>
+                      </p>
+                      <span className="font-mono text-[11px] text-[#78867F] shrink-0">
+                        {item.published_at.slice(0, 10)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#52615A] mt-1 line-clamp-2">{item.body}</p>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="py-8 text-center">
+              <p className="text-sm font-medium text-[#17231E]">Belum ada pengumuman</p>
+              <p className="text-xs text-[#52615A] mt-1">
+                Pengumuman untuk guru, siswa, atau seluruh sekolah akan tampil otomatis di sini.
+              </p>
+            </div>
+          )}
         </section>
       </div>
 

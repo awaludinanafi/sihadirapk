@@ -3,9 +3,12 @@ import { Check, Copy, Database, RefreshCw, X } from 'lucide-react';
 import { fetchSchools, isSupabaseConfigured, PLANNED_SUPABASE_TABLES } from '../../lib/supabase';
 import {
   ENV_SNIPPET,
+  SUPABASE_ACCOUNT_INVITES_MIGRATION_SQL,
+  SUPABASE_ATTENDANCE_MIGRATION_SQL,
   SUPABASE_SCHEMA_SQL,
   SUPABASE_SCHOOL_MIGRATION_SQL,
   SUPABASE_SECURITY_PATCH_SQL,
+  SUPABASE_SYSTEM_SETTINGS_MIGRATION_SQL,
 } from '../../lib/schemaText';
 
 interface SupabaseGuideModalProps {
@@ -14,13 +17,18 @@ interface SupabaseGuideModalProps {
 }
 
 export function SupabaseGuideModal({ open, onClose }: SupabaseGuideModalProps) {
-  const [copiedTarget, setCopiedTarget] = useState<'env' | 'sql' | 'patch' | 'migration' | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<
+    'env' | 'sql' | 'patch' | 'migration' | 'attendance' | 'invites' | 'settings' | null
+  >(null);
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<string | null>(null);
 
   if (!open) return null;
 
-  const handleCopy = async (text: string, target: 'env' | 'sql' | 'patch' | 'migration') => {
+  const handleCopy = async (
+    text: string,
+    target: 'env' | 'sql' | 'patch' | 'migration' | 'attendance' | 'invites' | 'settings'
+  ) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedTarget(target);
@@ -227,6 +235,108 @@ export function SupabaseGuideModal({ open, onClose }: SupabaseGuideModalProps) {
                 className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[#FAF8F3] text-xs font-sans transition-colors cursor-pointer"
               >
                 {copiedTarget === 'migration' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    Tersalin
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    Salin Migrasi
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-[#17231E] flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#0D5C46]" />
+              02d. Migrasi Jadwal Anti-Bentrok &amp; Absensi Guru (Non-Destruktif)
+            </h3>
+            <p className="text-xs text-[#52615A] leading-relaxed">
+              Buat tabel <code className="font-mono text-xs bg-[#F2EFE7] px-1.5 py-0.5 rounded text-[#0D5C46]">teacher_attendance_records</code> beserta RLS dan trigger anti-bentrok jadwal lewat{' '}
+              <code className="font-mono text-xs bg-[#F2EFE7] px-1.5 py-0.5 rounded text-[#0D5C46]">
+                supabase/attendance_migration.sql
+              </code>{' '}
+              (mode <strong>Database</strong>).
+            </p>
+            <div className="relative bg-[#17231E] text-[#FAF8F3] rounded-lg p-4 font-mono text-xs leading-relaxed max-h-40 overflow-auto">
+              <pre className="pr-24">{SUPABASE_ATTENDANCE_MIGRATION_SQL}</pre>
+              <button
+                type="button"
+                onClick={() => handleCopy(SUPABASE_ATTENDANCE_MIGRATION_SQL, 'attendance')}
+                className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[#FAF8F3] text-xs font-sans transition-colors cursor-pointer"
+              >
+                {copiedTarget === 'attendance' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    Tersalin
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    Salin Migrasi
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-[#17231E] flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#0D5C46]" />
+              02e. Migrasi Aktivasi Akun Mandiri Guru &amp; Siswa (Non-Destruktif)
+            </h3>
+            <p className="text-xs text-[#52615A] leading-relaxed">
+              Aktifkan kode undangan sekali pakai agar Admin Sekolah dapat membuat akses login unik untuk Guru &amp; Siswa lewat{' '}
+              <code className="font-mono text-xs bg-[#F2EFE7] px-1.5 py-0.5 rounded text-[#0D5C46]">
+                supabase/account_invites_migration.sql
+              </code>{' '}
+              (mode <strong>Database</strong>).
+            </p>
+            <div className="relative bg-[#17231E] text-[#FAF8F3] rounded-lg p-4 font-mono text-xs leading-relaxed max-h-40 overflow-auto">
+              <pre className="pr-24">{SUPABASE_ACCOUNT_INVITES_MIGRATION_SQL}</pre>
+              <button
+                type="button"
+                onClick={() => handleCopy(SUPABASE_ACCOUNT_INVITES_MIGRATION_SQL, 'invites')}
+                className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[#FAF8F3] text-xs font-sans transition-colors cursor-pointer"
+              >
+                {copiedTarget === 'invites' ? (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    Tersalin
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    Salin Migrasi
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-semibold text-[#17231E] flex items-center gap-2">
+              <Database className="w-4 h-4 text-[#0D5C46]" />
+              02f. Migrasi Tahun Ajaran, Semester, Pengumuman &amp; Status Akun (Non-Destruktif)
+            </h3>
+            <p className="text-xs text-[#52615A] leading-relaxed">
+              Tambahkan identitas/logo sekolah, tabel tahun ajaran, semester, pengumuman, status baca, dan status aktif akun lewat{' '}
+              <code className="font-mono text-xs bg-[#F2EFE7] px-1.5 py-0.5 rounded text-[#0D5C46]">
+                supabase/system_settings_migration.sql
+              </code>{' '}
+              (mode <strong>Database</strong>).
+            </p>
+            <div className="relative bg-[#17231E] text-[#FAF8F3] rounded-lg p-4 font-mono text-xs leading-relaxed max-h-40 overflow-auto">
+              <pre className="pr-24">{SUPABASE_SYSTEM_SETTINGS_MIGRATION_SQL}</pre>
+              <button
+                type="button"
+                onClick={() => handleCopy(SUPABASE_SYSTEM_SETTINGS_MIGRATION_SQL, 'settings')}
+                className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[#FAF8F3] text-xs font-sans transition-colors cursor-pointer"
+              >
+                {copiedTarget === 'settings' ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
                     Tersalin

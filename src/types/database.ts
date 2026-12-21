@@ -17,6 +17,11 @@ export interface School {
   admin_email: string;
   account_status: AccountStatus;
   academic_year: string;
+  active_semester?: 'Ganjil' | 'Genap';
+  phone?: string | null;
+  email?: string | null;
+  logo_url?: string | null;
+  principal_name?: string | null;
   check_in_start: string;
   late_threshold: string;
   registered_at: string;
@@ -31,6 +36,7 @@ export interface Profile {
   role: UserRole;
   phone: string | null;
   avatar_url: string | null;
+  is_active?: boolean;
   created_at: string;
 }
 
@@ -67,6 +73,7 @@ export interface Student {
   profile_id: string | null;
   nis_nisn: string;
   nisn: string | null;
+  email?: string | null;
   full_name: string;
   gender: 'L' | 'P';
   birth_date: string | null;
@@ -98,6 +105,19 @@ export interface AttendanceRecord {
   schedule_id: string | null;
   attendance_date: string;
   status: AttendanceStatus;
+  notes: string | null;
+  recorded_by: string | null;
+  recorded_at: string;
+}
+
+export type TeacherAttendanceStatus = 'hadir' | 'izin' | 'sakit' | 'tidak_hadir';
+
+export interface TeacherAttendanceRecord {
+  id: string;
+  school_id: string;
+  teacher_id: string;
+  attendance_date: string;
+  status: TeacherAttendanceStatus;
   notes: string | null;
   recorded_by: string | null;
   recorded_at: string;
@@ -135,3 +155,68 @@ export interface DashboardCounts {
   attendanceBreakdown: Record<AttendanceStatus, number>;
   attendanceRate: number | null;
 }
+
+export interface AccountInviteMeta {
+  id: string;
+  target_role: 'teacher' | 'student';
+  teacher_id: string | null;
+  student_id: string | null;
+  target_email: string | null;
+  expires_at: string;
+  used_at: string | null;
+  created_at: string;
+}
+
+export interface CreatedAccountInvite {
+  invite_id: string;
+  code: string;
+  target_role: 'teacher' | 'student';
+  target_email: string | null;
+  full_name: string;
+  expires_at: string;
+}
+
+export interface ActivatedAccountResult {
+  role: UserRole;
+  school_id: string;
+  full_name: string;
+  target_id: string;
+}
+
+export interface AcademicYearRecord {
+  id: string;
+  school_id: string;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface SemesterRecord {
+  id: string;
+  school_id: string;
+  academic_year_id: string;
+  name: 'Ganjil' | 'Genap';
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export type AnnouncementAudience = 'all' | 'teachers' | 'students';
+export type AnnouncementStatus = 'draft' | 'published';
+
+export interface AnnouncementRecord {
+  id: string;
+  school_id: string;
+  title: string;
+  body: string;
+  audience: AnnouncementAudience;
+  status: AnnouncementStatus;
+  published_at: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+

@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Inbox, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import type { Profile, School, Teacher } from '../../types/database';
+import { Inbox, KeyRound, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import type { AccountInviteMeta, Profile, School, Teacher } from '../../types/database';
 import {
   createTeacher,
   deleteTeacher,
   fetchSchools,
   fetchTeachers,
   isSupabaseConfigured,
+  listSchoolInvites,
   updateTeacher,
 } from '../../lib/supabase';
+import { AccountInviteModal } from './AccountInviteModal';
 
 interface TeachersManagerViewProps {
   profile: Profile | null;
@@ -26,6 +28,7 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
   const [schoolsList, setSchoolsList] = useState<School[]>([]);
   const [schoolId, setSchoolId] = useState<string>(profile?.school_id ?? '');
   const [teachers, setTeachers] = useState<Teacher[]>([]);
+  const [invitesMap, setInvitesMap] = useState<Record<string, AccountInviteMeta>>({});
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'Semua' | 'Aktif' | 'Nonaktif'>('Semua');
@@ -35,6 +38,7 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Teacher | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Teacher | null>(null);
+  const [inviteTarget, setInviteTarget] = useState<Teacher | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const [fullName, setFullName] = useState('');
@@ -57,9 +61,30 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
     });
   }, [isSuperAdmin]);
 
+  const loadInvites = async (targetSchoolId: string) => {
+    if (!canManage || !targetSchoolId) return;
+    const invRes = await listSchoolInvites(targetSchoolId);
+    if (!invRes.data) {
+      setInvitesMap({});
+      return;
+    }
+    const next: Record<string, AccountInviteMeta> = {};
+    for (const inv of invRes.data) {
+      if (inv.target_role === 'teacher' && inv.teacher_id) {
+        next[inv.teacher_id] = inv;
+      }
+    }
+    setInvitesMap(next);
+  };
+
   useEffect(() => {
+    setEditing(null);
+    setConfirmDelete(null);
+    setModalOpen(false);
+    setInviteTarget(null);
     if (!isSupabaseConfigured || !profile || !schoolId) {
       setTeachers([]);
+      setInvitesMap({});
       return;
     }
     let cancelled = false;
@@ -71,16 +96,29 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
       if (res.error) setErrorMsg(res.error);
       else setTeachers(res.data ?? []);
     });
+    if (canManage) {
+      void listSchoolInvites(schoolId).then((invRes) => {
+        if (cancelled) return;
+        const next: Record<string, AccountInviteMeta> = {};
+        for (const inv of invRes.data ?? []) {
+          if (inv.target_role === 'teacher' && inv.teacher_id) {
+            next[inv.teacher_id] = inv;
+          }
+        }
+        setInvitesMap(next);
+      });
+    }
     return () => {
       cancelled = true;
     };
-  }, [profile, schoolId]);
+  }, [profile, schoolId, canManage]);
 
   const reload = async () => {
     if (!schoolId) return;
     const res = await fetchTeachers(schoolId);
     if (res.error) setErrorMsg(res.error);
     else setTeachers(res.data ?? []);
+    await loadInvites(schoolId);
   };
 
   const openCreate = () => {
@@ -283,6 +321,7 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
                 <th className="px-4 py-3.5 whitespace-nowrap">Telepon</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Kepegawaian</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
+                <th className="px-4 py-3.5 whitespace-nowrap">Akun Login</th>
                 {canManage && <th className="px-4 py-3.5 text-right whitespace-nowrap">Aksi</th>}
               </tr>
             </thead>
@@ -320,9 +359,34 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
                         {t.is_active ? 'Aktif' : 'Nonaktif'}
                       </span>
                     </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {t.profile_id ? (
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#E7F0EC] text-[#094132]">
+                          Aktif
+                        </span>
+                      ) : invitesMap[t.id] ? (
+                        <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-[#F3ECDA] text-[#8C6D2E]">
+                          Menunggu
+                        </span>
+                      ) : (
+                        <span className="text-xs text-[#78867F]">Belum aktif</span>
+                      )}
+                    </td>
                     {canManage && (
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          {!t.profile_id && (
+                            <button
+                              type="button"
+                              onClick={() => setInviteTarget(t)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-[#8C6D2E] hover:bg-[#F3ECDA] cursor-pointer"
+                              aria-label={`Buat kode aktivasi ${t.full_name}`}
+                              title="Buat Kode Aktivasi Login Guru"
+                            >
+                              <KeyRound className="w-3.5 h-3.5" />
+                              <span className="hidden lg:inline">Kode</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEdit(t)}
@@ -346,7 +410,7 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
                 ))
               ) : (
                 <tr>
-                  <td colSpan={canManage ? 8 : 7} className="px-6 py-14 text-center">
+                  <td colSpan={canManage ? 9 : 8} className="px-6 py-14 text-center">
                     <div className="max-w-sm mx-auto flex flex-col items-center">
                       <div className="w-11 h-11 rounded-full bg-[#F2EFE7] border border-[#E4DFD3] flex items-center justify-center text-[#0D5C46] mb-3">
                         <Inbox className="w-5 h-5" strokeWidth={1.6} />
@@ -544,6 +608,21 @@ export function TeachersManagerView({ profile, onOpenSupabaseGuide }: TeachersMa
             </div>
           </div>
         </div>
+      )}
+
+      {inviteTarget && (
+        <AccountInviteModal
+          key={inviteTarget.id}
+          open={true}
+          role="teacher"
+          targetId={inviteTarget.id}
+          fullName={inviteTarget.full_name}
+          defaultEmail={inviteTarget.email}
+          existingInvite={invitesMap[inviteTarget.id] ?? null}
+          onClose={() => setInviteTarget(null)}
+          onChanged={() => void loadInvites(schoolId)}
+          onOpenSupabaseGuide={onOpenSupabaseGuide}
+        />
       )}
     </div>
   );
